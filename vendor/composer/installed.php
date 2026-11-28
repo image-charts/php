@@ -3,7 +3,7 @@
         'name' => 'image-charts/image-charts',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '41c06953fd21232c75d2ef73aad66730789786b0',
+        'reference' => 'd6919b3cae3c24418fe96adae08497c674ae986b',
         'type' => 'library',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         'image-charts/image-charts' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '41c06953fd21232c75d2ef73aad66730789786b0',
+            'reference' => 'd6919b3cae3c24418fe96adae08497c674ae986b',
             'type' => 'library',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

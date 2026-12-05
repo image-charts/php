@@ -65,6 +65,7 @@ final class Builder
         'without-class-view',
         'without-file-view',
         'coverage-jsonl=',
+        'gaps-only',
         'coverage-openclover=',
         'coverage-php=',
         'coverage-text==',
@@ -86,6 +87,7 @@ final class Builder
         'display-warnings',
         'default-time-limit=',
         'diff-context=',
+        'triggering-tests-limit=',
         'enforce-time-limit',
         'exclude-group=',
         'filter=',
@@ -109,12 +111,14 @@ final class Builder
         'list-test-ids',
         'list-tests',
         'list-tests-xml=',
+        'log-json=',
         'log-junit=',
         'log-otr=',
         'include-git-information',
         'log-teamcity=',
         'migrate-configuration',
         'validate-configuration',
+        'show-effective-configuration',
         'no-configuration',
         'no-coverage',
         'no-logging',
@@ -127,9 +131,11 @@ final class Builder
         'do-not-report-useless-tests',
         'random-order',
         'random-order-seed=',
+        'random-seed=',
         'repeat=',
         'retry=',
         'timeout=',
+        'details-limit=',
         'reverse-order',
         'reverse-list',
         'static-backup',
@@ -176,6 +182,7 @@ final class Builder
         'disable-coverage-targeting',
         'strict-global-state',
         'compact',
+        'json',
         'teamcity',
         'testdox',
         'testdox-summary',
@@ -234,6 +241,15 @@ final class Builder
         ['--compact', '--testdox'],
         ['--compact', '--testdox-summary'],
         ['--compact', '--debug'],
+        ['--json', '--no-output'],
+        ['--json', '--no-progress'],
+        ['--json', '--no-results'],
+        ['--json', '--stderr'],
+        ['--json', '--compact'],
+        ['--json', '--teamcity'],
+        ['--json', '--testdox'],
+        ['--json', '--testdox-summary'],
+        ['--json', '--debug'],
     ];
 
     /**
@@ -252,6 +268,7 @@ final class Builder
         '--list-tests',
         '--list-tests-xml',
         '--migrate-configuration',
+        '--show-effective-configuration',
         '--validate-configuration',
         '--version',
         '--warm-coverage-cache',
@@ -312,6 +329,7 @@ final class Builder
         $withoutClassView                         = null;
         $withoutFileView                          = null;
         $coverageJsonl                            = null;
+        $gapsOnly                                 = null;
         $coverageOpenClover                       = null;
         $coveragePhp                              = null;
         $coverageText                             = null;
@@ -323,6 +341,7 @@ final class Builder
         $branchCoverage                           = null;
         $defaultTimeLimit                         = null;
         $diffContext                              = null;
+        $triggeringTestsLimit                     = null;
         $disableCodeCoverageIgnore                = null;
         $disableCoverageTargeting                 = null;
         $disallowTestOutput                       = null;
@@ -384,6 +403,7 @@ final class Builder
         $generateConfiguration                    = false;
         $migrateConfiguration                     = false;
         $validateConfiguration                    = false;
+        $showEffectiveConfiguration               = false;
         $groups                                   = null;
         $testsCovering                            = null;
         $testsUsing                               = null;
@@ -391,6 +411,7 @@ final class Builder
         $help                                     = false;
         $includePath                              = null;
         $iniSettings                              = [];
+        $jsonLogfile                              = null;
         $junitLogfile                             = null;
         $otrLogfile                               = null;
         $includeGitInformation                    = null;
@@ -408,9 +429,11 @@ final class Builder
         $noLogging                                = null;
         $processIsolation                         = null;
         $randomOrderSeed                          = null;
+        $randomSeed                               = null;
         $repeat                                   = null;
         $retry                                    = null;
         $timeout                                  = null;
+        $detailsLimit                             = null;
         $reportUselessTests                       = null;
         $resolveDependencies                      = null;
         $reverseList                              = null;
@@ -431,6 +454,7 @@ final class Builder
         $logEventsText                            = null;
         $logEventsVerboseText                     = null;
         $printerCompact                           = null;
+        $printerJson                              = null;
         $printerTeamCity                          = null;
         $printerTestDox                           = null;
         $printerTestDoxSummary                    = null;
@@ -557,6 +581,11 @@ final class Builder
 
                 case '--coverage-jsonl':
                     $coverageJsonl = $option[1];
+
+                    break;
+
+                case '--gaps-only':
+                    $gapsOnly = true;
 
                     break;
 
@@ -713,6 +742,11 @@ final class Builder
 
                     break;
 
+                case '--show-effective-configuration':
+                    $showEffectiveConfiguration = true;
+
+                    break;
+
                 case '--group':
                     if ($groups === null) {
                         $groups = [];
@@ -811,6 +845,11 @@ final class Builder
 
                 case '--list-tests-xml':
                     $listTestsXml = $option[1];
+
+                    break;
+
+                case '--log-json':
+                    $jsonLogfile = $option[1];
 
                     break;
 
@@ -1061,6 +1100,11 @@ final class Builder
 
                     break;
 
+                case '--json':
+                    $printerJson = true;
+
+                    break;
+
                 case '--teamcity':
                     $printerTeamCity = true;
 
@@ -1231,6 +1275,11 @@ final class Builder
 
                     break;
 
+                case '--triggering-tests-limit':
+                    $triggeringTestsLimit = $this->requireNonNegativeIntValue($option[1], '--triggering-tests-limit');
+
+                    break;
+
                 case '--enforce-time-limit':
                     $enforceTimeLimit = true;
 
@@ -1279,6 +1328,29 @@ final class Builder
 
                 case '--random-order-seed':
                     $randomOrderSeed = (int) $option[1];
+
+                    $this->emitter->testRunnerTriggeredPhpunitDeprecation(
+                        'The "--random-order-seed" CLI option is deprecated and will be removed in PHPUnit 14. Use "--random-seed" instead.',
+                    );
+
+                    break;
+
+                case '--random-seed':
+                    if (!is_numeric($option[1]) ||
+                        (string) (int) $option[1] !== $option[1] ||
+                        (int) $option[1] < 1) {
+                        $this->emitter->testRunnerTriggeredPhpunitWarning(
+                            sprintf(
+                                'Option "--random-seed %s" ignored because "%s" is not a positive integer',
+                                $option[1],
+                                $option[1],
+                            ),
+                        );
+
+                        break;
+                    }
+
+                    $randomSeed = (int) $option[1];
 
                     break;
 
@@ -1336,6 +1408,25 @@ final class Builder
                     }
 
                     $timeout = (int) $option[1];
+
+                    break;
+
+                case '--details-limit':
+                    if (!is_numeric($option[1]) ||
+                        (string) (int) $option[1] !== $option[1] ||
+                        (int) $option[1] < 1) {
+                        $this->emitter->testRunnerTriggeredPhpunitWarning(
+                            sprintf(
+                                'Option "--details-limit %s" ignored because "%s" is not a positive integer',
+                                $option[1],
+                                $option[1],
+                            ),
+                        );
+
+                        break;
+                    }
+
+                    $detailsLimit = (int) $option[1];
 
                     break;
 
@@ -1463,6 +1554,7 @@ final class Builder
             $withoutClassView,
             $withoutFileView,
             $coverageJsonl,
+            $gapsOnly,
             $coverageOpenClover,
             $coveragePhp,
             $coverageText,
@@ -1475,6 +1567,7 @@ final class Builder
             $warmCoverageCache,
             $defaultTimeLimit,
             $diffContext,
+            $triggeringTestsLimit,
             $disableCodeCoverageIgnore,
             $disableCoverageTargeting,
             $disallowTestOutput,
@@ -1527,6 +1620,7 @@ final class Builder
             $generateConfiguration,
             $migrateConfiguration,
             $validateConfiguration,
+            $showEffectiveConfiguration,
             $groups,
             $testsCovering,
             $testsUsing,
@@ -1534,6 +1628,7 @@ final class Builder
             $help,
             $includePath,
             $iniSettings,
+            $jsonLogfile,
             $junitLogfile,
             $otrLogfile,
             $includeGitInformation,
@@ -1551,9 +1646,11 @@ final class Builder
             $noLogging,
             $processIsolation,
             $randomOrderSeed,
+            $randomSeed,
             $repeat,
             $retry,
             $timeout,
+            $detailsLimit,
             $reportUselessTests,
             $resolveDependencies,
             $reverseList,
@@ -1581,6 +1678,7 @@ final class Builder
             $logEventsText,
             $logEventsVerboseText,
             $printerCompact,
+            $printerJson,
             $printerTeamCity,
             $printerTestDox,
             $printerTestDoxSummary,
@@ -1670,6 +1768,30 @@ final class Builder
         }
 
         return $value;
+    }
+
+    /**
+     * @throws Exception
+     *
+     * @return non-negative-int
+     */
+    private function requireNonNegativeIntValue(?string $value, string $option): int
+    {
+        if (!is_numeric($value)) {
+            throw new Exception(
+                sprintf('Option %s requires a non-negative integer value', $option),
+            );
+        }
+
+        $intValue = (int) $value;
+
+        if ($intValue < 0) {
+            throw new Exception(
+                sprintf('Option %s requires a non-negative integer value', $option),
+            );
+        }
+
+        return $intValue;
     }
 
     /**

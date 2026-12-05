@@ -36,7 +36,7 @@ use SebastianBergmann\CodeCoverage\Report\Html\CustomCssFile;
 use SebastianBergmann\CodeCoverage\Report\Html\Views;
 use SebastianBergmann\CodeCoverage\Report\Thresholds;
 use SebastianBergmann\CodeCoverage\Serialization\Serializer;
-use SebastianBergmann\CodeCoverage\StaticAnalysis\CacheWarmer;
+use SebastianBergmann\CodeCoverage\StaticAnalysis\ExecutableLinesClassifier;
 use SebastianBergmann\CodeCoverage\Test\Target\TargetCollection;
 use SebastianBergmann\CodeCoverage\Test\Target\ValidationFailure;
 use SebastianBergmann\CodeCoverage\Test\TestSize;
@@ -46,6 +46,7 @@ use SebastianBergmann\Comparator\Comparator;
 use SebastianBergmann\Environment\Runtime;
 use SebastianBergmann\Timer\NoActiveTimerException;
 use SebastianBergmann\Timer\Timer;
+use Throwable;
 
 /**
  * @no-named-arguments Parameter names are not covered by the backward compatibility promise for PHPUnit
@@ -70,6 +71,16 @@ final class CodeCoverage
     private bool $lastTestContributedToCoverage = false;
     private bool $collectsBranchCoverage        = false;
     private bool $collectsPathCoverage          = false;
+
+    /**
+     * @var ?non-empty-string
+     */
+    private ?string $reasonForFailedInitialization = null;
+
+    /**
+     * @var ?non-empty-string
+     */
+    private ?string $directoryThatCannotBeUsedToCacheStaticAnalysis = null;
     private readonly Emitter $emitter;
 
     public static function instance(): self
@@ -121,6 +132,17 @@ final class CodeCoverage
             }
         }
 
+        $this->directoryThatCannotBeUsedToCacheStaticAnalysis = null;
+
+        // the library that collects code coverage does not expect a
+        // directory that it cannot create or write to
+        if (isset($coverageCacheDirectory) &&
+            (!Filesystem::createDirectory($coverageCacheDirectory) || !Filesystem::isWritableDirectory($coverageCacheDirectory))) {
+            $this->directoryThatCannotBeUsedToCacheStaticAnalysis = $coverageCacheDirectory;
+
+            unset($coverageCacheDirectory);
+        }
+
         if (isset($coverageCacheDirectory)) {
             $this->codeCoverage()->cacheStaticAnalysis($coverageCacheDirectory);
         }
@@ -153,16 +175,11 @@ final class CodeCoverage
 
         $this->warnIfFilterIsNotConfigured($codeCoverageFilterRegistry, $configuration);
 
-        if (isset($coverageCacheDirectory) && $configuration->includeUncoveredFiles()) {
+        if ($this->isActive() && isset($coverageCacheDirectory) && $configuration->includeUncoveredFiles()) {
             $this->emitter->testRunnerStartedStaticAnalysisForCodeCoverage();
 
-            /** @phpstan-ignore new.internalClass,method.internalClass */
-            $statistics = (new CacheWarmer)->warmCache(
-                $coverageCacheDirectory,
-                !$configuration->disableCodeCoverageIgnore(),
-                $configuration->ignoreDeprecatedCodeUnitsFromCodeCoverage(),
-                $codeCoverageFilterRegistry->get(),
-            );
+            /** @phpstan-ignore method.internal */
+            $statistics = $this->codeCoverage()->warmCache();
 
             $this->emitter->testRunnerFinishedStaticAnalysisForCodeCoverage(
                 $statistics['cacheHits'],
@@ -174,11 +191,56 @@ final class CodeCoverage
     }
 
     /**
+     * How the executable lines of a file are determined when code coverage is
+     * collected with this configuration: this depends on the driver that is
+     * used to collect it.
+     *
+     * Code coverage cannot be collected when that driver is not available.
+     * The cache for static analysis can then still be warmed for a test run
+     * for which the driver is available: the lines that the drivers which are
+     * selected automatically report depend on how PHP compiled the code.
+     *
+     * @phpstan-ignore return.internalEnum
+     */
+    public function executableLinesClassifier(Configuration $configuration, Filter $filter): ExecutableLinesClassifier
+    {
+        $driverClass = null;
+
+        if ($configuration->hasCoverageDriver()) {
+            $driverClass = $configuration->coverageDriver();
+        }
+
+        try {
+            $driver = $this->createDriver(
+                $filter,
+                $this->granularity($configuration->branchCoverage(), $configuration->pathCoverage()),
+                $driverClass,
+            );
+
+            /** @phpstan-ignore method.internalClass */
+            $linesDependOnCompilation = $driver->linesDependOnCompilation();
+        } catch (Throwable) {
+            $linesDependOnCompilation = true;
+        }
+
+        /** @phpstan-ignore staticMethod.internalEnum */
+        return ExecutableLinesClassifier::select($linesDependOnCompilation);
+    }
+
+    /**
      * @phpstan-assert-if-true !null $this->codeCoverage
      */
     public function isActive(): bool
     {
         return $this->codeCoverage !== null;
+    }
+
+    /**
+     * @return ?non-empty-string why code coverage cannot be collected although it was requested, null when it can be collected or was not requested
+     */
+    public function reasonForFailedInitialization(): ?string
+    {
+        return $this->reasonForFailedInitialization;
     }
 
     public function codeCoverage(): \SebastianBergmann\CodeCoverage\CodeCoverage
@@ -364,7 +426,7 @@ final class CodeCoverage
             $this->codeCoverageGenerationStart($printer, 'JSONL');
 
             try {
-                $facade->renderJsonl($configuration->coverageJsonl());
+                $facade->renderJsonl($configuration->coverageJsonl(), $configuration->coverageJsonlGapsOnly());
 
                 $this->codeCoverageGenerationSucceeded($printer);
             } catch (CodeCoverageException $e) {
@@ -515,6 +577,25 @@ final class CodeCoverage
         }
     }
 
+    /**
+     * This is not said by init(): a test that is run in a separate process
+     * initializes code coverage in that process, with the same directory,
+     * and would say again what the test runner's process has already said.
+     */
+    public function warnAboutStaticAnalysisThatIsNotCached(): void
+    {
+        if ($this->directoryThatCannotBeUsedToCacheStaticAnalysis === null) {
+            return;
+        }
+
+        $this->emitter->testRunnerTriggeredPhpunitWarning(
+            sprintf(
+                'The result of the static analysis for code coverage is not cached: directory "%s" cannot be created or written to',
+                $this->directoryThatCannotBeUsedToCacheStaticAnalysis,
+            ),
+        );
+    }
+
     public function warnAboutFilesThatCouldNotBeParsed(): void
     {
         if (!$this->isActive()) {
@@ -571,30 +652,24 @@ final class CodeCoverage
     private function activate(Filter $filter, bool $branchCoverage, bool $pathCoverage, ?string $driverClass = null): void
     {
         try {
-            $granularity = Granularity::Line;
-
-            if ($branchCoverage) {
-                $granularity = Granularity::LineAndBranch;
-            }
-
             if ($pathCoverage) {
                 $branchCoverage = true;
-                $granularity    = Granularity::LineBranchAndPath;
             }
 
-            if ($driverClass !== null) {
-                $this->driver = $this->instantiateDriver($driverClass, $filter, $granularity);
-            } else {
-                $this->driver = (new Selector)->select($filter, $granularity);
-            }
+            $this->driver = $this->createDriver(
+                $filter,
+                $this->granularity($branchCoverage, $pathCoverage),
+                $driverClass,
+            );
 
             $this->codeCoverage = new \SebastianBergmann\CodeCoverage\CodeCoverage(
                 $this->driver,
                 $filter,
             );
 
-            $this->collectsBranchCoverage = $branchCoverage;
-            $this->collectsPathCoverage   = $pathCoverage;
+            $this->collectsBranchCoverage        = $branchCoverage;
+            $this->collectsPathCoverage          = $pathCoverage;
+            $this->reasonForFailedInitialization = null;
         } catch (CodeCoverageException $e) {
             $message = $e->getMessage();
 
@@ -602,8 +677,38 @@ final class CodeCoverage
                 $message = 'Code coverage cannot be initialized';
             }
 
+            $this->reasonForFailedInitialization = $message;
+
             $this->emitter->testRunnerTriggeredPhpunitWarning($message);
         }
+    }
+
+    private function granularity(bool $branchCoverage, bool $pathCoverage): Granularity
+    {
+        if ($pathCoverage) {
+            return Granularity::LineBranchAndPath;
+        }
+
+        if ($branchCoverage) {
+            return Granularity::LineAndBranch;
+        }
+
+        return Granularity::Line;
+    }
+
+    /**
+     * @throws CodeCoverageDriverException
+     * @throws CodeCoverageException
+     *
+     * @phpstan-ignore return.internalClass
+     */
+    private function createDriver(Filter $filter, Granularity $granularity, ?string $driverClass): Driver
+    {
+        if ($driverClass !== null) {
+            return $this->instantiateDriver($driverClass, $filter, $granularity);
+        }
+
+        return (new Selector)->select($filter, $granularity);
     }
 
     /**

@@ -7,7 +7,6 @@ namespace Composer\Autoload;
 class ComposerStaticInit6c19ac51806ce35ce824e5d132d600f8
 {
     public static $files = array (
-        '6124b4c8570aa390c21fafd04a26c69f' => __DIR__ . '/..' . '/myclabs/deep-copy/src/DeepCopy/deep_copy.php',
         'ec07570ca5a812141189b1fa81503674' => __DIR__ . '/..' . '/phpunit/phpunit/src/Framework/Assert/Functions.php',
     );
 
@@ -16,20 +15,12 @@ class ComposerStaticInit6c19ac51806ce35ce824e5d132d600f8
         array (
             'PhpParser\\' => 10,
         ),
-        'D' =>
-        array (
-            'DeepCopy\\' => 9,
-        ),
     );
 
     public static $prefixDirsPsr4 = array (
         'PhpParser\\' =>
         array (
             0 => __DIR__ . '/..' . '/nikic/php-parser/lib/PhpParser',
-        ),
-        'DeepCopy\\' =>
-        array (
-            0 => __DIR__ . '/..' . '/myclabs/deep-copy/src/DeepCopy',
         ),
     );
 
@@ -1271,6 +1262,7 @@ class ComposerStaticInit6c19ac51806ce35ce824e5d132d600f8
         'PHPUnit\\TextUI\\XmlConfiguration\\ValidationResult' => __DIR__ . '/..' . '/phpunit/phpunit/src/TextUI/Configuration/Xml/Validator/ValidationResult.php',
         'PHPUnit\\TextUI\\XmlConfiguration\\Validator' => __DIR__ . '/..' . '/phpunit/phpunit/src/TextUI/Configuration/Xml/Validator/Validator.php',
         'PHPUnit\\Util\\Color' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/Color.php',
+        'PHPUnit\\Util\\DeepCloner' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/DeepCloner.php',
         'PHPUnit\\Util\\DifferBuilder' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/DifferBuilder.php',
         'PHPUnit\\Util\\Exception' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/Exception/Exception.php',
         'PHPUnit\\Util\\ExcludeList' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/ExcludeList.php',
@@ -1285,6 +1277,7 @@ class ComposerStaticInit6c19ac51806ce35ce824e5d132d600f8
         'PHPUnit\\Util\\InvalidJsonException' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/Exception/InvalidJsonException.php',
         'PHPUnit\\Util\\InvalidVersionOperatorException' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/Exception/InvalidVersionOperatorException.php',
         'PHPUnit\\Util\\Json' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/Json.php',
+        'PHPUnit\\Util\\ObjectIsNotCloneableException' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/Exception/ObjectIsNotCloneableException.php',
         'PHPUnit\\Util\\PHP\\ExtensionSettings' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/PHP/ExtensionSettings.php',
         'PHPUnit\\Util\\PHP\\Job' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/PHP/Job.php',
         'PHPUnit\\Util\\PHP\\JobRunner' => __DIR__ . '/..' . '/phpunit/phpunit/src/Util/PHP/JobRunner.php',

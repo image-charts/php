@@ -20,10 +20,10 @@ use function file_get_contents;
 use function in_array;
 use function is_array;
 use function is_file;
-use function preg_replace;
 use function str_contains;
 use function str_ends_with;
-use function str_starts_with;
+use function strpos;
+use function substr;
 use function token_get_all;
 use function trim;
 use SebastianBergmann\CodeCoverage\Driver\Driver;
@@ -301,10 +301,13 @@ final class RawCodeCoverageData
      * A line that is the only line of its branch is not changed: it may be
      * left out of the map (see AnalysisResult::executableLinesOfMultiLineBranches()).
      *
+     * A line that was reported as not executed has the status of its branch, too,
+     * unless $keepLinesReportedAsNotExecuted is true.
+     *
      * @param non-empty-string         $filename
      * @param array<positive-int, int> $linesToBranchMap
      */
-    public function markExecutableLineByBranch(string $filename, array $linesToBranchMap): void
+    public function markExecutableLineByBranch(string $filename, array $linesToBranchMap, bool $keepLinesReportedAsNotExecuted = false): void
     {
         if ($linesToBranchMap === [] || !isset($this->lineCoverage[$filename])) {
             return;
@@ -344,6 +347,10 @@ final class RawCodeCoverageData
             // another line's count would discard real data of drivers that
             // collect hit counts
             if ($status !== null && $status >= Driver::LINE_EXECUTED) {
+                continue;
+            }
+
+            if ($keepLinesReportedAsNotExecuted && $status === Driver::LINE_NOT_EXECUTED) {
                 continue;
             }
 
@@ -540,17 +547,15 @@ final class RawCodeCoverageData
         foreach ($rawCoverage as $file => $fileCoverageData) {
             // Xdebug annotates the function name of traits, strip that off
             foreach ($fileCoverageData['functions'] as $existingKey => $data) {
-                if (str_ends_with($existingKey, '}') && !str_starts_with($existingKey, '{')) { // don't want to catch {main}
-                    $newKey = preg_replace('/\{.*}$/', '', $existingKey);
+                $position = strpos($existingKey, '{trait-method:');
 
-                    if ($newKey === null || $newKey === '') {
-                        continue;
-                    }
-
-                    $fileCoverageData['functions'][$newKey] = $data;
-
-                    unset($fileCoverageData['functions'][$existingKey]);
+                if ($position === false || $position === 0 || !str_ends_with($existingKey, '}')) {
+                    continue;
                 }
+
+                $fileCoverageData['functions'][substr($existingKey, 0, $position)] = $data;
+
+                unset($fileCoverageData['functions'][$existingKey]);
             }
 
             // Xdebug reports loop back-edge branches with line_start > line_end

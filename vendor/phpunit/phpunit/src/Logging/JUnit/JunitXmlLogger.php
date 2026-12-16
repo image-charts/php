@@ -481,7 +481,7 @@ final class JunitXmlLogger
 
         $test = $event->test();
 
-        $testCase->setAttribute('name', $this->name($test));
+        $testCase->setAttribute('name', Xml::sanitize($this->name($test)));
         $testCase->setAttribute('file', $test->file());
 
         if ($test->isTestMethod()) {

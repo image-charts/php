@@ -12,11 +12,9 @@ namespace SebastianBergmann\GlobalState;
 use function array_diff;
 use function array_key_exists;
 use function array_keys;
-use function array_merge;
 use function assert;
 use function class_exists;
 use function in_array;
-use function is_array;
 use function property_exists;
 use ReflectionClass;
 use ReflectionProperty;
@@ -25,24 +23,27 @@ final class Restorer
 {
     public function restoreGlobalVariables(Snapshot $snapshot): void
     {
-        $superGlobalArrays = $snapshot->superGlobalArrays();
-
-        foreach ($superGlobalArrays as $superGlobalArray) {
-            $this->restoreSuperGlobalArray($snapshot, $superGlobalArray);
-        }
+        $this->restoreSuperGlobalArrays($snapshot);
 
         $globalVariables = $snapshot->globalVariables();
+        $ignored         = ['GLOBALS', ...$snapshot->superGlobalArrays()];
 
-        foreach (array_keys($GLOBALS) as $key) {
-            if ($key !== 'GLOBALS' &&
-                !in_array($key, $superGlobalArrays, true) &&
-                !$snapshot->excludeList()->isGlobalVariableExcluded((string) $key)) {
-                if (array_key_exists($key, $globalVariables)) {
-                    $GLOBALS[$key] = $globalVariables[$key];
-                } else {
-                    unset($GLOBALS[$key]);
-                }
+        foreach (array_keys($GLOBALS + $globalVariables) as $key) {
+            if (in_array($key, $ignored, true)) {
+                continue;
             }
+
+            if ($snapshot->excludeList()->isGlobalVariableExcluded((string) $key)) {
+                continue;
+            }
+
+            if (!array_key_exists($key, $globalVariables)) {
+                unset($GLOBALS[$key]);
+
+                continue;
+            }
+
+            $GLOBALS[$key] = $globalVariables[$key];
         }
     }
 
@@ -64,51 +65,42 @@ final class Restorer
         }
 
         foreach ($newClasses as $className) {
-            $class    = new ReflectionClass($className);
-            $defaults = $class->getDefaultProperties();
-
-            foreach ($class->getProperties() as $property) {
-                if (!$property->isStatic()) {
-                    continue;
-                }
-
-                $name = $property->getName();
-
-                if ($snapshot->excludeList()->isStaticPropertyExcluded($className, $name)) {
-                    continue;
-                }
-
-                if (!isset($defaults[$name])) {
-                    continue;
-                }
-
-                $property->setValue(null, $defaults[$name]);
-            }
+            $this->resetStaticProperties($className, $snapshot->excludeList());
         }
     }
 
-    private function restoreSuperGlobalArray(Snapshot $snapshot, string $superGlobalArray): void
+    private function restoreSuperGlobalArrays(Snapshot $snapshot): void
     {
-        $superGlobalVariables = $snapshot->superGlobalVariables();
+        foreach ($snapshot->superGlobalVariables() as $superGlobalArray => $variables) {
+            $GLOBALS[$superGlobalArray] = $variables;
+        }
+    }
 
-        if (isset($GLOBALS[$superGlobalArray], $superGlobalVariables[$superGlobalArray]) &&
-            is_array($GLOBALS[$superGlobalArray])) {
-            $keys = array_keys(
-                array_merge(
-                    $GLOBALS[$superGlobalArray],
-                    $superGlobalVariables[$superGlobalArray],
-                ),
-            );
+    /**
+     * @param class-string $className
+     */
+    private function resetStaticProperties(string $className, ExcludeList $excludeList): void
+    {
+        $class    = new ReflectionClass($className);
+        $defaults = $class->getDefaultProperties();
 
-            foreach ($keys as $key) {
-                assert(isset($GLOBALS[$superGlobalArray]) && is_array($GLOBALS[$superGlobalArray]));
-
-                if (array_key_exists($key, $superGlobalVariables[$superGlobalArray])) {
-                    $GLOBALS[$superGlobalArray][$key] = $superGlobalVariables[$superGlobalArray][$key];
-                } else {
-                    unset($GLOBALS[$superGlobalArray][$key]);
-                }
+        foreach ($class->getProperties(ReflectionProperty::IS_STATIC) as $property) {
+            // An inherited static property shares its storage with the class that declares it
+            if ($property->getDeclaringClass()->getName() !== $className) {
+                continue;
             }
+
+            $name = $property->getName();
+
+            if ($excludeList->isStaticPropertyExcluded($className, $name)) {
+                continue;
+            }
+
+            if (!array_key_exists($name, $defaults)) {
+                continue;
+            }
+
+            $property->setValue(null, $defaults[$name]);
         }
     }
 }

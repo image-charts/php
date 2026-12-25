@@ -1355,6 +1355,7 @@ return array(
     'SebastianBergmann\\CodeCoverage\\CodeCoverage' => $vendorDir . '/phpunit/php-code-coverage/src/CodeCoverage.php',
     'SebastianBergmann\\CodeCoverage\\CodeCoverageCannotBeCollectedException' => $vendorDir . '/phpunit/php-code-coverage/src/Exception/CodeCoverageCannotBeCollectedException.php',
     'SebastianBergmann\\CodeCoverage\\DataNotFilteredUsingTargetsNotCollectedException' => $vendorDir . '/phpunit/php-code-coverage/src/Exception/DataNotFilteredUsingTargetsNotCollectedException.php',
+    'SebastianBergmann\\CodeCoverage\\Data\\ForeachLoopNormalizer' => $vendorDir . '/phpunit/php-code-coverage/src/Data/ForeachLoopNormalizer.php',
     'SebastianBergmann\\CodeCoverage\\Data\\HitMap' => $vendorDir . '/phpunit/php-code-coverage/src/Data/HitMap.php',
     'SebastianBergmann\\CodeCoverage\\Data\\ProcessedBranchCoverageData' => $vendorDir . '/phpunit/php-code-coverage/src/Data/ProcessedBranchCoverageData.php',
     'SebastianBergmann\\CodeCoverage\\Data\\ProcessedClassType' => $vendorDir . '/phpunit/php-code-coverage/src/Data/ProcessedClassType.php',

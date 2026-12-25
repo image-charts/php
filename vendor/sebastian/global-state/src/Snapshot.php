@@ -9,9 +9,11 @@
  */
 namespace SebastianBergmann\GlobalState;
 
+use function array_filter;
 use function array_keys;
+use function array_map;
 use function array_merge;
-use function array_reverse;
+use function array_values;
 use function assert;
 use function get_declared_classes;
 use function get_declared_interfaces;
@@ -23,11 +25,12 @@ use function in_array;
 use function ini_get_all;
 use function is_array;
 use function is_object;
-use function is_resource;
 use function is_scalar;
 use function serialize;
 use function unserialize;
 use ReflectionClass;
+use ReflectionProperty;
+use ReflectionReference;
 use SebastianBergmann\ObjectReflector\ObjectReflector;
 use SebastianBergmann\RecursionContext\Context;
 use Throwable;
@@ -110,7 +113,10 @@ final class Snapshot
             $this->snapshotFunctions();
         }
 
-        if ($includeClasses || $includeStaticProperties) {
+        if ($includeStaticProperties) {
+            $this->snapshotClasses();
+            $this->snapshotStaticProperties();
+        } elseif ($includeClasses) {
             $this->snapshotClasses();
         }
 
@@ -119,12 +125,8 @@ final class Snapshot
         }
 
         if ($includeGlobalVariables) {
-            $this->setupSuperGlobalArrays();
+            $this->snapshotSuperGlobalArrays();
             $this->snapshotGlobals();
-        }
-
-        if ($includeStaticProperties) {
-            $this->snapshotStaticProperties();
         }
 
         if ($includeIniSettings) {
@@ -256,99 +258,34 @@ final class Snapshot
 
     private function snapshotClasses(): void
     {
-        foreach (array_reverse(get_declared_classes()) as $className) {
-            $class = new ReflectionClass($className);
-
-            if (!$class->isUserDefined()) {
-                break;
-            }
-
-            $this->classes[] = $className;
-        }
-
-        $this->classes = array_reverse($this->classes);
+        $this->classes = $this->filterUserDefined(get_declared_classes());
     }
 
     private function snapshotInterfaces(): void
     {
-        foreach (array_reverse(get_declared_interfaces()) as $interfaceName) {
-            $class = new ReflectionClass($interfaceName);
-
-            if (!$class->isUserDefined()) {
-                break;
-            }
-
-            $this->interfaces[] = $interfaceName;
-        }
-
-        $this->interfaces = array_reverse($this->interfaces);
+        $this->interfaces = $this->filterUserDefined(get_declared_interfaces());
     }
 
-    private function snapshotGlobals(): void
+    /**
+     * Aliases for internal classes and interfaces can be declared at any time:
+     * the names of internal classes and interfaces are not necessarily listed
+     * before the names of user-defined classes and interfaces.
+     *
+     * @param list<class-string> $names
+     *
+     * @return list<class-string>
+     */
+    private function filterUserDefined(array $names): array
     {
-        $superGlobalArrays = $this->superGlobalArrays();
-
-        foreach ($superGlobalArrays as $superGlobalArray) {
-            $this->snapshotSuperGlobalArray($superGlobalArray);
-        }
-
-        foreach (array_keys($GLOBALS) as $key) {
-            if ($key !== 'GLOBALS' &&
-                !in_array($key, $superGlobalArrays, true) &&
-                !$this->excludeList->isGlobalVariableExcluded($key) &&
-                $this->canBeSerialized($GLOBALS[$key])
-            ) {
-                /* @phpstan-ignore assign.propertyType */
-                $this->globalVariables[$key] = $this->copyWithSerialize($GLOBALS[$key]);
-            }
-        }
+        return array_values(
+            array_filter(
+                $names,
+                static fn (string $name): bool => (new ReflectionClass($name))->isUserDefined(),
+            ),
+        );
     }
 
-    private function snapshotSuperGlobalArray(string $superGlobalArray): void
-    {
-        $this->superGlobalVariables[$superGlobalArray] = [];
-
-        if (isset($GLOBALS[$superGlobalArray]) && is_array($GLOBALS[$superGlobalArray])) {
-            foreach ($GLOBALS[$superGlobalArray] as $key => $value) {
-                /* @phpstan-ignore assign.propertyType */
-                $this->superGlobalVariables[$superGlobalArray][$key] = $this->copyWithSerialize($value);
-            }
-        }
-    }
-
-    private function snapshotStaticProperties(): void
-    {
-        foreach ($this->classes as $className) {
-            $class    = new ReflectionClass($className);
-            $snapshot = [];
-
-            foreach ($class->getProperties() as $property) {
-                if ($property->isStatic()) {
-                    $name = $property->getName();
-
-                    if ($this->excludeList->isStaticPropertyExcluded($className, $name)) {
-                        continue;
-                    }
-
-                    if (!$property->isInitialized()) {
-                        continue;
-                    }
-
-                    $value = $property->getValue();
-
-                    if ($this->canBeSerialized($value)) {
-                        $snapshot[$name] = $this->copyWithSerialize($value);
-                    }
-                }
-            }
-
-            if ($snapshot !== []) {
-                $this->staticProperties[$className] = $snapshot;
-            }
-        }
-    }
-
-    private function setupSuperGlobalArrays(): void
+    private function snapshotSuperGlobalArrays(): void
     {
         $this->superGlobalArrays = [
             '_ENV',
@@ -359,11 +296,112 @@ final class Snapshot
             '_FILES',
             '_REQUEST',
         ];
+
+        foreach ($this->superGlobalArrays as $superGlobalArray) {
+            $this->superGlobalVariables[$superGlobalArray] = $this->copySuperGlobalArray($superGlobalArray);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function copySuperGlobalArray(string $superGlobalArray): array
+    {
+        if (!isset($GLOBALS[$superGlobalArray])) {
+            return [];
+        }
+
+        if (!is_array($GLOBALS[$superGlobalArray])) {
+            return [];
+        }
+
+        /* @phpstan-ignore return.type */
+        return array_map($this->copyWithSerialize(...), $GLOBALS[$superGlobalArray]);
+    }
+
+    private function snapshotGlobals(): void
+    {
+        $ignored = ['GLOBALS', ...$this->superGlobalArrays];
+
+        foreach (array_keys($GLOBALS) as $key) {
+            if (in_array($key, $ignored, true)) {
+                continue;
+            }
+
+            if ($this->excludeList->isGlobalVariableExcluded((string) $key)) {
+                continue;
+            }
+
+            if (!$this->canBeSerialized($GLOBALS[$key])) {
+                continue;
+            }
+
+            /* @phpstan-ignore assign.propertyType */
+            $this->globalVariables[$key] = $this->copyWithSerialize($GLOBALS[$key]);
+        }
+    }
+
+    private function snapshotStaticProperties(): void
+    {
+        foreach ($this->classes as $className) {
+            $staticProperties = $this->copyStaticProperties($className);
+
+            if ($staticProperties !== []) {
+                $this->staticProperties[$className] = $staticProperties;
+            }
+        }
+    }
+
+    /**
+     * @param class-string $className
+     *
+     * @return array<string, mixed>
+     */
+    private function copyStaticProperties(string $className): array
+    {
+        $result = [];
+
+        foreach ((new ReflectionClass($className))->getProperties(ReflectionProperty::IS_STATIC) as $property) {
+            if ($this->isInheritedFromUserDefinedClass($property, $className)) {
+                continue;
+            }
+
+            $name = $property->getName();
+
+            if ($this->excludeList->isStaticPropertyExcluded($className, $name)) {
+                continue;
+            }
+
+            if (!$property->isInitialized()) {
+                continue;
+            }
+
+            $value = $property->getValue();
+
+            if (!$this->canBeSerialized($value)) {
+                continue;
+            }
+
+            $result[$name] = $this->copyWithSerialize($value);
+        }
+
+        return $result;
+    }
+
+    /**
+     * An inherited static property is processed for the class that declares it,
+     * unless that class is an internal class: these are not part of the snapshot.
+     */
+    private function isInheritedFromUserDefinedClass(ReflectionProperty $property, string $className): bool
+    {
+        $declaringClass = $property->getDeclaringClass();
+
+        return $declaringClass->isUserDefined() && $declaringClass->getName() !== $className;
     }
 
     private function copyWithSerialize(mixed $variable): mixed
     {
-        if (is_scalar($variable) || $variable === null) {
+        if ($this->isScalarOrNull($variable)) {
             return $variable;
         }
 
@@ -373,31 +411,20 @@ final class Snapshot
 
     private function canBeSerialized(mixed $variable): bool
     {
-        if (is_scalar($variable) || $variable === null) {
-            return true;
-        }
-
-        if (is_resource($variable)) {
-            return false;
-        }
-
         foreach ($this->enumerateObjectsAndResources($variable) as $value) {
-            if (is_resource($value)) {
+            // What is not an object is a resource
+            if (!is_object($value)) {
                 return false;
             }
 
-            if (is_object($value)) {
-                $class = new ReflectionClass($value);
+            if ((new ReflectionClass($value))->isAnonymous()) {
+                return false;
+            }
 
-                if ($class->isAnonymous()) {
-                    return false;
-                }
-
-                try {
-                    @serialize($value);
-                } catch (Throwable $t) {
-                    return false;
-                }
+            try {
+                @serialize($value);
+            } catch (Throwable) {
+                return false;
             }
         }
 
@@ -405,59 +432,81 @@ final class Snapshot
     }
 
     /**
-     * @return array<mixed>
+     * @param array<string, true> $processedReferences
+     *
+     * @return list<mixed>
      */
-    private function enumerateObjectsAndResources(mixed $variable, Context $processed = new Context): array
+    private function enumerateObjectsAndResources(mixed $variable, Context $processedObjects = new Context, array &$processedReferences = []): array
     {
-        $result = [];
-
-        /* @phpstan-ignore argument.type */
-        if ($processed->contains($variable) !== false) {
-            return $result;
+        if ($this->isScalarOrNull($variable)) {
+            return [];
         }
 
-        $array = $variable;
-
-        /* @noinspection UnusedFunctionResultInspection */
-        $processed->add($variable);
-
         if (is_array($variable)) {
-            /** @phpstan-ignore foreach.nonIterable */
-            foreach ($array as $element) {
-                if (!is_array($element) && !is_object($element) && !is_resource($element)) {
-                    continue;
-                }
-
-                if (!is_resource($element)) {
-                    /** @noinspection SlowArrayOperationsInLoopInspection */
-                    $result = array_merge(
-                        $result,
-                        $this->enumerateObjectsAndResources($element, $processed),
-                    );
-                } else {
-                    $result[] = $element;
-                }
+            $values = $variable;
+            $result = [];
+        } elseif (is_object($variable)) {
+            if ($processedObjects->contains($variable) !== false) {
+                return [];
             }
+
+            /* @noinspection UnusedFunctionResultInspection */
+            $processedObjects->add($variable);
+
+            $values = (new ObjectReflector)->getProperties($variable);
+            $result = [$variable];
         } else {
-            $result[] = $variable;
+            // What is neither a scalar, null, an array, nor an object is an open or closed resource
+            return [$variable];
+        }
 
-            foreach ((new ObjectReflector)->getProperties($variable) as $value) {
-                if (!is_array($value) && !is_object($value) && !is_resource($value)) {
-                    continue;
-                }
-
-                if (!is_resource($value)) {
-                    /** @noinspection SlowArrayOperationsInLoopInspection */
-                    $result = array_merge(
-                        $result,
-                        $this->enumerateObjectsAndResources($value, $processed),
-                    );
-                } else {
-                    $result[] = $value;
-                }
+        foreach ($values as $key => $value) {
+            if ($this->isScalarOrNull($value)) {
+                continue;
             }
+
+            if ($this->isProcessedReference($values, $key, $processedReferences)) {
+                continue;
+            }
+
+            /** @noinspection SlowArrayOperationsInLoopInspection */
+            $result = array_merge($result, $this->enumerateObjectsAndResources($value, $processedObjects, $processedReferences));
         }
 
         return $result;
+    }
+
+    /**
+     * An array can only contain itself through a reference.
+     *
+     * @param array<mixed>        $array
+     * @param array<string, true> $processedReferences
+     */
+    private function isProcessedReference(array $array, int|string $key, array &$processedReferences): bool
+    {
+        if (!is_array($array[$key])) {
+            return false;
+        }
+
+        $reference = ReflectionReference::fromArrayElement($array, $key);
+
+        if ($reference === null) {
+            return false;
+        }
+
+        $id = $reference->getId();
+
+        if (isset($processedReferences[$id])) {
+            return true;
+        }
+
+        $processedReferences[$id] = true;
+
+        return false;
+    }
+
+    private function isScalarOrNull(mixed $variable): bool
+    {
+        return $variable === null || is_scalar($variable);
     }
 }

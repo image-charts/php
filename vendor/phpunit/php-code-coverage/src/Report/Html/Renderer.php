@@ -379,6 +379,16 @@ abstract class Renderer
         return '_classes/index.html';
     }
 
+    /**
+     * The name of the file that is generated for a file or directory does not contain
+     * colons, see AbstractNode::processId(). A link must use the same name, also because
+     * what comes before the first colon would otherwise be the scheme of the link.
+     */
+    protected function linkTarget(string $name): string
+    {
+        return $this->escapeHtml(str_replace(':', '_', $name));
+    }
+
     protected function escapeHtml(string $value): string
     {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5);
@@ -394,7 +404,7 @@ abstract class Renderer
                 '   </ul>' . "\n",
                 $pathToRoot,
                 $pathToRoot,
-                $classesTarget,
+                $this->escapeHtml($classesTarget),
             );
         }
 
@@ -404,7 +414,7 @@ abstract class Renderer
             '    <li><a href="%s_classes/index.html" aria-current="page">Classes</a></li>' . "\n" .
             '   </ul>' . "\n",
             $pathToRoot,
-            $filesTarget,
+            $this->escapeHtml($filesTarget),
             $pathToRoot,
         );
     }

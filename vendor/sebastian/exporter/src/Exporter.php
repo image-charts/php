@@ -185,18 +185,25 @@ final readonly class Exporter
         }
 
         if (is_object($value)) {
+            $properties = '';
+
+            if ($this->countProperties($value) > 0) {
+                $properties = '...';
+            }
+
             return sprintf(
                 '%s Object (%s)',
                 $value::class,
-                $this->countProperties($value) > 0 ? '...' : '',
+                $properties,
             );
         }
 
         if (is_array($value)) {
-            return sprintf(
-                '[%s]',
-                count($value) > 0 ? '...' : '',
-            );
+            if (count($value) > 0) {
+                return '[...]';
+            }
+
+            return '[]';
         }
 
         return $this->export($value);
@@ -211,7 +218,9 @@ final readonly class Exporter
      *
      * Bear in mind that an object that is (indirectly) nested in itself is
      * replaced with a reference to the object instead of being exported by a
-     * custom object exporter again.
+     * custom object exporter again. A custom object exporter that implements
+     * ObjectReferenceExporter may provide the representation of this
+     * reference.
      */
     public function hasCustomRepresentationFor(object $object): bool
     {
@@ -403,7 +412,11 @@ final readonly class Exporter
         }
 
         if (is_bool($value)) {
-            return $value ? 'true' : 'false';
+            if ($value) {
+                return 'true';
+            }
+
+            return 'false';
         }
 
         if (is_float($value)) {
@@ -466,7 +479,11 @@ final readonly class Exporter
         }
 
         if (is_infinite($value)) {
-            return $value > 0 ? 'INF' : '-INF';
+            if ($value > 0) {
+                return 'INF';
+            }
+
+            return '-INF';
         }
 
         $precisionBackup = ini_get('precision');
@@ -573,8 +590,18 @@ final readonly class Exporter
             // An object that is (indirectly) nested in itself cannot be
             // exported by a custom object exporter without recursing
             // infinitely and is therefore replaced with a reference to the
-            // object.
+            // object. A custom object exporter may provide the representation
+            // of this reference, but it is not given the opportunity to
+            // export the object again.
             if ($context->isBeingExportedByObjectExporter($value)) {
+                if ($this->objectExporter instanceof ObjectReferenceExporter) {
+                    $reference = $this->objectExporter->exportReference($value);
+
+                    if ($reference !== null) {
+                        return $reference;
+                    }
+                }
+
                 return $class . ' Object #' . spl_object_id($value);
             }
 

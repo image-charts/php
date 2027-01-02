@@ -1570,6 +1570,7 @@ return array(
     'SebastianBergmann\\Exporter\\ObjectExporter' => $vendorDir . '/sebastian/exporter/src/ObjectExporter.php',
     'SebastianBergmann\\Exporter\\ObjectExporterChain' => $vendorDir . '/sebastian/exporter/src/ObjectExporterChain.php',
     'SebastianBergmann\\Exporter\\ObjectNotSupportedException' => $vendorDir . '/sebastian/exporter/src/exceptions/ObjectNotSupportedException.php',
+    'SebastianBergmann\\Exporter\\ObjectReferenceExporter' => $vendorDir . '/sebastian/exporter/src/ObjectReferenceExporter.php',
     'SebastianBergmann\\FileFilter\\Builder' => $vendorDir . '/sebastian/file-filter/src/Builder.php',
     'SebastianBergmann\\FileFilter\\Filter' => $vendorDir . '/sebastian/file-filter/src/Filter.php',
     'SebastianBergmann\\FileIterator\\ExcludeIterator' => $vendorDir . '/phpunit/php-file-iterator/src/ExcludeIterator.php',

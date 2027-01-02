@@ -1593,6 +1593,7 @@ class ComposerStaticInit6c19ac51806ce35ce824e5d132d600f8
         'SebastianBergmann\\Exporter\\ObjectExporter' => __DIR__ . '/..' . '/sebastian/exporter/src/ObjectExporter.php',
         'SebastianBergmann\\Exporter\\ObjectExporterChain' => __DIR__ . '/..' . '/sebastian/exporter/src/ObjectExporterChain.php',
         'SebastianBergmann\\Exporter\\ObjectNotSupportedException' => __DIR__ . '/..' . '/sebastian/exporter/src/exceptions/ObjectNotSupportedException.php',
+        'SebastianBergmann\\Exporter\\ObjectReferenceExporter' => __DIR__ . '/..' . '/sebastian/exporter/src/ObjectReferenceExporter.php',
         'SebastianBergmann\\FileFilter\\Builder' => __DIR__ . '/..' . '/sebastian/file-filter/src/Builder.php',
         'SebastianBergmann\\FileFilter\\Filter' => __DIR__ . '/..' . '/sebastian/file-filter/src/Filter.php',
         'SebastianBergmann\\FileIterator\\ExcludeIterator' => __DIR__ . '/..' . '/phpunit/php-file-iterator/src/ExcludeIterator.php',
